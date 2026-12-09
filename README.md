@@ -7,7 +7,7 @@ A post-quantum wallet for Cardano with a reusable address, working today with no
 | **ETHFALCON hash-to-point (Keccak-PRNG)** | **0.566 ADA** | 3.70B (37%) | 5.18M (**31%**) | 4,370 bytes |
 | Standard Falcon-512 (SHAKE256) | 1.327 ADA | 7.06B (71%) | 14.17M (**86%**) | 5,221 bytes |
 
-Both were measured with full ScriptContexts on improve.blue's `uplc-judge` and its pinned PV11 cost model; percentages are of one transaction's limits. A whole spend should cost about 0.93 ADA in fees with the ETHFALCON variant (estimate below). The standard variant works too, but leaves too little memory for any other script in the same transaction.
+Both were measured with full ScriptContexts on improve.blue's `uplc-judge` and its pinned PV11 cost model; percentages are of one transaction's limits. On Cardano's preprod testnet, a whole spend cost 0.94 ADA in fees with the ETHFALCON variant and 1.73 ADA with the standard one (below). The standard variant works, but leaves too little memory for any other script in the same transaction.
 
 Not audited. The keys in the test vectors are fresh test keys whose secret halves weren't kept.
 
@@ -52,18 +52,29 @@ msg = intent(b"cardanochest/falcon-wallet/v1", input_refs, outputs)   # 32 bytes
 | Deferring to another script's input | Rejected | ✓ | ✓ |
 | Not a spend | Rejected | ✓ | ✓ |
 
-## Fee estimate for a whole spend
+## On preprod
 
-Not measured on chain. Mainnet parameters (44 lovelace per byte plus 155,381; 15 lovelace per reference-script byte), a transaction of about 3.3 KB (2.7 KB of it the redeemer), the wallet as a reference script:
+Both variants made real spends on Cardano's preprod testnet on 9 December 2026. Each transaction was built with cardano-cli. Its intent was read back from the transaction body and signed, and the finished transaction went through the ledger's own script evaluator before it was submitted. [Koios](https://preprod.koios.rest) reports every script as valid.
 
-| Part | ETHFALCON | SHAKE256 |
-|---|---|---|
-| Size: 155,381 + 44 × ~3,300 | ~300,600 | ~300,600 |
-| Execution (measured) | 566,000 | 1,326,700 |
-| Reference script: 15 × script size | 65,550 | 78,315 |
-| **Total** | **~0.93 ADA** | **~1.71 ADA** |
+| Variant | Spend | Transaction | Fee | Execution used |
+|---|---|---|---|---|
+| ETHFALCON | Pay 10 tADA, change back to the same address | [db4e6634…](https://preprod.cardanoscan.io/transaction/db4e663469570cd117b8c937d55046a79eae0fd3a2944085a27673a8078389bd) | 939,763 | 565,701 |
+| ETHFALCON | Merge that change with a second deposit | [c0c5079d…](https://preprod.cardanoscan.io/transaction/c0c5079d3731d9000a6afa0ec2ed0940cb6d01ce6607b8f90480a80942303200) | 946,034 | 564,651 + 2,786 |
+| SHAKE256 | Pay 10 tADA, change back to the same address | [6e0e2fc3…](https://preprod.cardanoscan.io/transaction/6e0e2fc3dc5abdc1d8a105cc5918ce265079066d025e62500da62c2fc2095fbc) | 1,729,816 | 1,323,569 |
+| SHAKE256 | Merge that change with a second deposit | [5722006d…](https://preprod.cardanoscan.io/transaction/5722006d911652d8b472c2068c1874e1944ba732fc8a179dfc77d9e61754d304) | 1,741,818 | 1,320,535 + 2,786 |
 
-Each wallet deploys its own reference script once, a refundable deposit of roughly 20 ADA (ETHFALCON) or 24 ADA (SHAKE256), or it includes the script in every spend.
+Amounts in lovelace; the second figure in a merge is the input that defers to the first. Each merge spends the payment's change, so the same key signed twice from the same address. The ledger's execution costs match the judge's to within 1%.
+
+Where the ETHFALCON payment's fee went:
+
+| Part | Lovelace |
+|---|---|
+| Size: 155,381 + 44 × 3,095 bytes | 291,561 |
+| Execution, at the declared budget (3% over what it used) | 582,607 |
+| Reference script: 15 × 4,373 bytes | 65,595 |
+| **Total** | **939,763** |
+
+Each wallet deploys its own reference script once, a refundable deposit of roughly 20 ADA (ETHFALCON) or 24 ADA (SHAKE256), or it includes the script in every spend. Wallet scripts: ETHFALCON `68074bd67e4c0f014082f53d4b72b6f9b33306e8eb3744ba5a686bb3`, SHAKE256 `6af45c247068dd617bbe54ff53ee3f8febe87de544e4e0c6e3ebd94e`. The harness and a full record of the run are in [post-quantum-cardano/preprod](https://github.com/cardanochest/post-quantum-cardano/tree/main/preprod).
 
 ## Choosing between the post-quantum wallets
 
@@ -74,7 +85,7 @@ Each wallet deploys its own reference script once, a refundable deposit of rough
 | Key use | One signature per key | Many signatures per key | Many signatures per key |
 | Address | New address every spend | One address, reused | One address, reused |
 | Execution per spend | 0.087 ADA | 0.566 ADA | 0.303 ADA |
-| Whole spend (estimate) | ~0.39 ADA | ~0.93 ADA | ~0.88 ADA |
+| Whole spend on preprod | 0.38–0.39 ADA | 0.94 ADA | 0.89 ADA |
 | Signer state | Must never reuse a key | Stateless | Stateless |
 | Staking | Not possible | Any stake credential | Any stake credential |
 
@@ -83,7 +94,7 @@ Each wallet deploys its own reference script once, a refundable deposit of rough
 - **Hash-to-point.** The cheaper variant uses ETHFALCON's Keccak-PRNG hash-to-point from EIP-8052, not SHAKE256. The standard variant is included but needs 86% of a transaction's memory. FIPS 206 is still a draft, and its final hash-to-point may differ in detail from round 3.
 - **Classical parts.** The collateral input and its Ed25519 witness are classical, but collateral is only taken if the script fails. A classical stake key on the address could have its rewards withdrawn by a quantum attacker; use none or a script stake credential if that matters.
 - **Signing.** The Python reference signer used for the tests isn't hardened (not constant-time). Real use needs a hardened Falcon signer. CIP-0206, which proposes the post-quantum signature builtins, leaves Falcon out for now because FIPS 206 is still a draft and Falcon signing uses floating point.
-- **Not yet run on a testnet,** and not audited.
+- **Not audited.** It has run on preprod (above), not on mainnet.
 
 ## Reproduce
 
@@ -137,6 +148,7 @@ For the standard variant, use `onchain/falcon_wallet_shake256.uplc` and `tests/s
 - **HarmonicLabs/winternitz-vault:** the first Winternitz vault on Cardano. It signs the serialised inputs and outputs instead of the transaction id, the approach this repository also takes: https://github.com/HarmonicLabs/winternitz-vault
 - **Signed intents and domain separation:** the Cardano Developer Portal's guidance on signature domain separation.
 - **Ryun1 / improve.blue:** the `uplc-judge` and its pinned cost model.
+- **IntersectMBO** cardano-node and cardano-cli, **IOG**'s Mithril (which bootstrapped the preprod node) and **Koios** (an independent check that the preprod transactions landed with valid scripts).
 - **This repository:** cardanochest (BIKES stake pool), author. Research, code and measurements were done with Claude (Anthropic) as an AI assistant.
 
 ## License
