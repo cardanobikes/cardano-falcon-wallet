@@ -67,14 +67,16 @@ Each wallet deploys its own reference script once, a refundable deposit of rough
 
 ## Choosing between the post-quantum wallets
 
-| | cardano-pq-vault (WOTS+C) | cardano-falcon-wallet (ETHFALCON) |
-|---|---|---|
-| Key use | One signature per key | Many signatures per key |
-| Address | New address every spend | One address, reused |
-| Execution per spend | 0.087 ADA | 0.566 ADA |
-| Whole spend (estimate) | ~0.39 ADA | ~0.93 ADA |
-| Signer state | Must never reuse a key | Stateless |
-| Staking | Not possible | Any stake credential |
+| | cardano-pq-vault (WOTS+C) | cardano-falcon-wallet (ETHFALCON) | [cardano-slh-dsa-wallet](https://github.com/cardanochest/cardano-slh-dsa-wallet) (SLH-DSA) |
+|---|---|---|---|
+| Standard | No NIST standard | FIPS 206 draft (variant hash) | FIPS 205, final |
+| Security rests on | Hash functions | Lattices | Hash functions |
+| Key use | One signature per key | Many signatures per key | Many signatures per key |
+| Address | New address every spend | One address, reused | One address, reused |
+| Execution per spend | 0.087 ADA | 0.566 ADA | 0.303 ADA |
+| Whole spend (estimate) | ~0.39 ADA | ~0.93 ADA | ~0.88 ADA |
+| Signer state | Must never reuse a key | Stateless | Stateless |
+| Staking | Not possible | Any stake credential | Any stake credential |
 
 ## Limits
 
