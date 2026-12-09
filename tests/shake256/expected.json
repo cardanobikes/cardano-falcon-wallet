@@ -1,0 +1,14 @@
+{
+ "pay": true,
+ "pay-tampered-signature": false,
+ "pay-changed-amount": false,
+ "pay-extra-output": false,
+ "pay-added-input": false,
+ "pay-other-wallet": false,
+ "consolidate-first-input": true,
+ "consolidate-second-input": true,
+ "consolidate-third-input": true,
+ "consolidate-first-input-unsigned": false,
+ "defer-to-another-script": false,
+ "not-a-spend": false
+}
