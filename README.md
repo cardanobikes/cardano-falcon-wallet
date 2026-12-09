@@ -63,7 +63,7 @@ Both variants made real spends on Cardano's preprod testnet on 9 December 2026. 
 | SHAKE256 | Pay 10 tADA, change back to the same address | [6e0e2fc3…](https://preprod.cardanoscan.io/transaction/6e0e2fc3dc5abdc1d8a105cc5918ce265079066d025e62500da62c2fc2095fbc) | 1,729,816 | 1,323,569 |
 | SHAKE256 | Merge that change with a second deposit | [5722006d…](https://preprod.cardanoscan.io/transaction/5722006d911652d8b472c2068c1874e1944ba732fc8a179dfc77d9e61754d304) | 1,741,818 | 1,320,535 + 2,786 |
 
-Amounts in lovelace; the second figure in a merge is the input that defers to the first. Each merge spends the payment's change, so the same key signed twice from the same address. The ledger's execution costs match the judge's to within 1%.
+Amounts in lovelace; the second figure in a merge is the input that defers to the first. Each merge spends the payment's change, so the same key signed twice from the same address. The ledger's execution costs match the judge's to within 1%. A second, independent run with its own keys and tooling landed too, for each variant a payment from two deposits and a second spend from the same address: ETHFALCON [06bd6270…](https://preprod.cardanoscan.io/transaction/06bd6270642850a1616ebb1889a9fd405cdb97f344e5cd8ee0f78d585715e99a) (936,973) and [8701a841…](https://preprod.cardanoscan.io/transaction/8701a841b59a7091be41095b9e8aabcb59933f59cd89bda23c52a5482e58739f) (926,450), SHAKE256 [a3734f4b…](https://preprod.cardanoscan.io/transaction/a3734f4bfc435af3085142cdf6fcec64a98694878fd8265d1df981870956f720) (1,709,595) and [d310f6cb…](https://preprod.cardanoscan.io/transaction/d310f6cb936134bcd957c7861951f3314e6acd72aecf3f0870ab25386103bfa5) (1,702,245).
 
 Where the ETHFALCON payment's fee went:
 
