@@ -94,6 +94,13 @@ Each wallet deploys its own reference script once, a refundable deposit of rough
 - **Hash-to-point.** The cheaper variant uses ETHFALCON's Keccak-PRNG hash-to-point from EIP-8052, not SHAKE256. The standard variant is included but needs 86% of a transaction's memory. FIPS 206 is still a draft, and its final hash-to-point may differ in detail from round 3.
 - **Classical parts.** The collateral input and its Ed25519 witness are classical, but collateral is only taken if the script fails. A classical stake key on the address could have its rewards withdrawn by a quantum attacker; use none or a script stake credential if that matters.
 - **Signing.** The Python reference signer used for the tests isn't hardened (not constant-time). Real use needs a hardened Falcon signer. CIP-0206, which proposes the post-quantum signature builtins, leaves Falcon out for now because FIPS 206 is still a draft and Falcon signing uses floating point.
+- **What the signature doesn't cover.** The wallet signs input references and outputs only. Until a spend is confirmed, anyone who sees it can rebuild it under another transaction id, with their own collateral, another validity interval or added metadata, and the script still accepts it. This was shown on preprod for the SLH-DSA wallet, which signs the same message shape, and for cardano-pq-vault. The funds still go only where the outputs say. But:
+  - the transaction id isn't fixed until the spend is confirmed;
+  - a signed spend doesn't expire;
+  - metadata isn't covered;
+  - a transaction built on an unconfirmed parent must be signed again if the parent lands under another id.
+
+  The [SLH-DSA wallet's v2](https://github.com/cardanochest/cardano-slh-dsa-wallet#what-the-signature-doesnt-cover) also signs the fee and validity range, which makes the signer's expiry binding. The transaction id stays open.
 - **Not audited.** It has run on preprod (above), not on mainnet.
 
 ## Reproduce
