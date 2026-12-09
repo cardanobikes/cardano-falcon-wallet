@@ -82,7 +82,7 @@ Each wallet deploys its own reference script once, a refundable deposit of rough
 
 - **Hash-to-point.** The cheaper variant uses ETHFALCON's Keccak-PRNG hash-to-point from EIP-8052, not SHAKE256. The standard variant is included but needs 86% of a transaction's memory. FIPS 206 is still a draft, and its final hash-to-point may differ in detail from round 3.
 - **Classical parts.** The collateral input and its Ed25519 witness are classical, but collateral is only taken if the script fails. A classical stake key on the address could have its rewards withdrawn by a quantum attacker; use none or a script stake credential if that matters.
-- **Signing.** The Python reference signer used for the tests isn't hardened (not constant-time). Real use needs a hardened Falcon signer.
+- **Signing.** The Python reference signer used for the tests isn't hardened (not constant-time). Real use needs a hardened Falcon signer. CIP-0206, which proposes the post-quantum signature builtins, leaves Falcon out for now because FIPS 206 is still a draft and Falcon signing uses floating point.
 - **Not yet run on a testnet,** and not audited.
 
 ## Reproduce
@@ -134,6 +134,7 @@ For the standard variant, use `onchain/falcon_wallet_shake256.uplc` and `tests/s
 - **Thomas Prest:** the original falcon.py that ZKNox's Python reference is built on (MIT).
 - **EIP-8052 authors** (Renaud Dubois, Simon Masson, Antonio Sanso, Marius van der Wijden, Kevaundray Wedderburn, Zhenfei Zhang, Nicolas Consigny): the Falcon precompile, which defines the Keccak-PRNG variant: https://eips.ethereum.org/EIPS/eip-8052
 - **Falcon team** (Fouque, Hoffstein, Kirchner, Lyubashevsky, Pornin, Prest, Ricosset, Seiler, Whyte, Zhang) and **NIST** (FIPS 206 draft, FN-DSA).
+- **HarmonicLabs/winternitz-vault:** the first Winternitz vault on Cardano. It signs the serialised inputs and outputs instead of the transaction id, the approach this repository also takes: https://github.com/HarmonicLabs/winternitz-vault
 - **Signed intents and domain separation:** the Cardano Developer Portal's guidance on signature domain separation.
 - **Ryun1 / improve.blue:** the `uplc-judge` and its pinned cost model.
 - **This repository:** cardanochest (BIKES stake pool), author. Research, code and measurements were done with Claude (Anthropic) as an AI assistant.
