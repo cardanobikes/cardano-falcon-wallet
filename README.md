@@ -9,6 +9,8 @@ A post-quantum wallet for Cardano with a reusable address, working today with no
 
 Both were measured with full ScriptContexts on improve.blue's `uplc-judge` and its pinned PV11 cost model; percentages are of one transaction's limits. On Cardano's preprod testnet, a whole spend cost 0.94 ADA in fees with the ETHFALCON variant and 1.73 ADA with the standard one (below). The standard variant works, but leaves too little memory for any other script in the same transaction.
 
+**v2** makes the same Falcon key the wallet's stake credential and DRep credential too, and also signs the fee and the validity range. On preprod it registered, delegated, withdrew, voted and deregistered, in three transactions of about 0.95 ADA each ([below](#v2-one-key-for-spending-stake-and-drep)).
+
 Not audited. The keys in the test vectors are fresh test keys whose secret halves weren't kept.
 
 ## How it works
@@ -76,6 +78,62 @@ Where the ETHFALCON payment's fee went:
 
 Each wallet deploys its own reference script once, a refundable deposit of roughly 20 ADA (ETHFALCON) or 24 ADA (SHAKE256), or it includes the script in every spend. Wallet scripts: ETHFALCON `68074bd67e4c0f014082f53d4b72b6f9b33306e8eb3744ba5a686bb3`, SHAKE256 `6af45c247068dd617bbe54ff53ee3f8febe87de544e4e0c6e3ebd94e`. The harness and a full record of the run are in [post-quantum-cardano/preprod](https://github.com/cardanochest/post-quantum-cardano/tree/main/preprod).
 
+## v2: one key for spending, stake and DRep
+
+`onchain/falcon_wallet_v2.uplc` (and `falcon_wallet_v2_shake256.uplc`) carries the same logic as [cardano-slh-dsa-wallet's v2](https://github.com/cardanochest/cardano-slh-dsa-wallet#v2-one-post-quantum-key-for-spending-stake-and-drep), around the Falcon verifier:
+
+- **One script for every credential.** The script hash is the wallet's payment, stake and DRep credential. It runs for spending, withdrawals, certificates and votes, and refuses minting and proposing.
+- **Signed message:**
+
+  `blake2b_256("cardanochest/falcon-wallet/v2" ‖ serialiseData([input refs, outputs, fee, mint, certificates, withdrawals, validity range, votes, proposals, treasury donation]))`
+
+  The fields are TxInfo fields in TxInfo order. Certificates, withdrawals, votes, the fee and the validity range are covered.
+- **One signature check per transaction.**
+  - If the transaction spends from the wallet, the wallet's first input checks the signature.
+  - Otherwise the first entry in the transaction's redeemers whose credential is the wallet's checks it.
+  - Every other run defers, for 6.8–13.2M CPU.
+- **The budget is declared before signing**, because the fee is signed. Falcon's check barely varies with the signature: 3.68–3.74B CPU and 5.14–5.25M memory over 20 signatures on the ledger. So v2 declares 3.8B and 5.35M. A signature that doesn't fit is redone with the fee 1 lovelace higher.
+
+### v2 on preprod
+
+On 9 December 2026, the ETHFALCON variant did the whole cycle in three transactions. Fees and deposits were paid by a separate funding key, except in the last transaction, which the wallet paid itself. [Koios](https://preprod.koios.rest) reports every script as valid.
+
+| Transaction | Run that checks the signature | Block | Fee | Execution used |
+|---|---|---|---|---|
+| Register the stake credential, delegate to a pool, register as a DRep, delegate the wallet's votes to it | Certificate 0 | 5,510,251 | 966,163 | 3.74B CPU, 5.21M memory (570,227); three certificates defer (2,779 each) |
+| Withdraw 0 and vote Abstain on an InfoAction as the DRep | Withdrawal | 5,510,252 | 952,190 | 3.72B, 5.20M (568,464); the vote defers (2,476) |
+| Spend 100 tADA, retire the DRep, deregister (502 tADA of deposits back) | Wallet input | 5,510,253 | 955,568 | 3.72B, 5.20M (568,391); two certificates defer (1,558 each) |
+
+Amounts in lovelace. All three carried a validity range inside the signed message.
+
+Transactions:
+- Certificates: [57c4de98…](https://preprod.cardanoscan.io/transaction/57c4de98095d67e0e9ec529047c4e878cd7dae35d199eda9f3f738ea925a2053)
+- Withdraw and vote: [a118db14…](https://preprod.cardanoscan.io/transaction/a118db14abd08df0bdc2cdddddac515bc0fc4aeddbb458b24ba9ff84a2fefa27)
+- Spend and deregister: [27f696cb…](https://preprod.cardanoscan.io/transaction/27f696cbfb0b2ef8bca9321f5bb7da352c2b3fddf1a330035546de361674294f)
+- Setup (reference script, 100 tADA to the wallet; funding key): [c075c0bc…](https://preprod.cardanoscan.io/transaction/c075c0bcf66b71c6a1e17221f06c64befda9a49f0d8e70813f6257dde6c356c1)
+
+Koios records the vote: DRep `drep1ydccnl2xkqmu3veaerdm5na8hjjyqj5j34vzpwnut8zv5dscavf23`, Abstain, on `gov_action1cpu6ve8p4qshvwg6rfjgp07qcmpw7pshczhspuunsv672l6fxtssqhntw0k`. Afterwards the node shows neither the stake address nor the DRep. The online evaluator's costs matched the offline ones exactly.
+
+The v2 script is `7189fd46b037c8b33dc8dbba4fa7bca4404a928d5820ba7c59c4ca36` (4,649 bytes with its key). Its addresses:
+- wallet: `addr_test1xpccnl2xkqmu3veaerdm5na8hjjyqj5j34vzpwnut8zv5dn33875dvphezenmjxmhf86009ygp9f9r2cyza8ckwyegmqpvr03q`
+- stake: `stake_test17pccnl2xkqmu3veaerdm5na8hjjyqj5j34vzpwnut8zv5dszx2smy`
+
+It uses the same Falcon key as the v1 wallet; the domain tags keep their signatures apart. The harness is `preprod/cw2.py` in [post-quantum-cardano](https://github.com/cardanochest/post-quantum-cardano/tree/main/preprod) (`live-compact falcon2`).
+
+### v2 tests
+
+`tests/make_vectors_v2.py` builds the same 28 cases as the SLH-DSA wallet's v2, for each variant. They use fresh Falcon keys and a Python model of the validator, and the judge agrees with the model on all 28 for both variants.
+- **Each purpose checks and defers.** A payment, certificates, a withdrawal, a vote and a spend that deregisters are accepted.
+- **Rejected:** a tampered signature, another key, a v1 signature, and a changed fee, validity range, withdrawal, donation, pool or vote.
+- **Refused:** minting and proposing.
+
+| Variant | Script | A run that checks: CPU | Memory | Execution fee |
+|---|---|---|---|---|
+| ETHFALCON | 1,988 bytes | 3.70–3.73B | 5.17–5.22M | 0.565–0.570 ADA |
+| SHAKE256 | 2,839 bytes | 7.04–7.08B | 14.12–14.16M (86%) | 1.323–1.328 ADA |
+
+A run that defers costs 6.8–13.2M CPU. Script sizes are without the key.
+
 ## Choosing between the post-quantum wallets
 
 | | cardano-pq-vault (WOTS+C) | cardano-falcon-wallet (ETHFALCON) | [cardano-slh-dsa-wallet](https://github.com/cardanochest/cardano-slh-dsa-wallet) (SLH-DSA) |
@@ -87,20 +145,21 @@ Each wallet deploys its own reference script once, a refundable deposit of rough
 | Execution per spend | 0.087 ADA | 0.566 ADA | 0.303 ADA |
 | Whole spend on preprod | 0.38–0.39 ADA | 0.94 ADA | 0.89 ADA |
 | Signer state | Must never reuse a key | Stateless | Stateless |
-| Staking | Not possible | Any stake credential | Any stake credential |
+| Staking | Not possible | Any stake credential; v2 is its own stake and DRep credential | Any stake credential; v2 is its own stake and DRep credential |
 
 ## Limits
 
 - **Hash-to-point.** The cheaper variant uses ETHFALCON's Keccak-PRNG hash-to-point from EIP-8052, not SHAKE256. The standard variant is included but needs 86% of a transaction's memory. FIPS 206 is still a draft, and its final hash-to-point may differ in detail from round 3.
-- **Classical parts.** The collateral input and its Ed25519 witness are classical, but collateral is only taken if the script fails. A classical stake key on the address could have its rewards withdrawn by a quantum attacker; use none or a script stake credential if that matters.
+- **Classical parts.** The collateral input and its Ed25519 witness are classical, but collateral is only taken if the script fails. A classical stake key on the address could have its rewards withdrawn by a quantum attacker; use none, or v2, which is its own stake credential.
 - **Signing.** The Python reference signer used for the tests isn't hardened (not constant-time). Real use needs a hardened Falcon signer. CIP-0206, which proposes the post-quantum signature builtins, leaves Falcon out for now because FIPS 206 is still a draft and Falcon signing uses floating point.
-- **What the signature doesn't cover.** The wallet signs input references and outputs only. Until a spend is confirmed, anyone who sees it can rebuild it under another transaction id, with their own collateral, another validity interval or added metadata, and the script still accepts it. This was shown on preprod for the SLH-DSA wallet, which signs the same message shape, and for cardano-pq-vault. The funds still go only where the outputs say. But:
+- **What the signature doesn't cover (v1).** The v1 wallet signs input references and outputs only. Until a spend is confirmed, anyone who sees it can rebuild it under another transaction id, with their own collateral, another validity interval or added metadata, and the script still accepts it. This was shown on preprod for the SLH-DSA wallet, which signs the same message shape, and for cardano-pq-vault. The funds still go only where the outputs say. But:
   - the transaction id isn't fixed until the spend is confirmed;
   - a signed spend doesn't expire;
   - metadata isn't covered;
   - a transaction built on an unconfirmed parent must be signed again if the parent lands under another id.
 
-  The [SLH-DSA wallet's v2](https://github.com/cardanochest/cardano-slh-dsa-wallet#what-the-signature-doesnt-cover) also signs the fee and validity range, which makes the signer's expiry binding. The transaction id stays open.
+  v2 (above) also signs the fee and validity range, which makes the signer's expiry binding; the SLH-DSA wallet's v2, which signs the same fields, was re-wrapped on preprod to show it ([results](https://github.com/cardanochest/cardano-slh-dsa-wallet#what-the-signature-doesnt-cover)). The transaction id stays open, collateral and metadata stay unsigned.
+- **Governance (v2).** A post-quantum DRep key protects that DRep's votes; delegators' own stake keys still decide where voting power points.
 - **Not audited.** It has run on preprod (above), not on mainnet.
 
 ## Reproduce
@@ -135,15 +194,37 @@ uplc-judge eval --program falcon_wallet.flat.hex --cases tests/cases.json > test
 python3 tests/score.py tests/result.json tests/expected.json
 ```
 
-For the standard variant, use `onchain/falcon_wallet_shake256.uplc` and `tests/shake256/`. The cases pass the wallet's key first, then the ScriptContext. Making new vectors makes new keys, so the judge's figures move slightly from run to run.
+v2:
+
+```
+python3 onchain/gen_wallet_v2.py
+```
+```
+python3 onchain/gen_wallet_v2.py onchain/falcon512_shake256.uplc onchain/falcon_wallet_v2_shake256.uplc
+```
+```
+ETHFALCON_PYTHONREF=ETHFALCON/pythonref python3 tests/make_vectors_v2.py keccak
+```
+```
+uplc-judge import onchain/falcon_wallet_v2.uplc --out falcon_wallet_v2.flat.hex
+```
+```
+uplc-judge eval --program falcon_wallet_v2.flat.hex --cases tests/cases_v2.json > tests/result_v2.json
+```
+```
+python3 tests/score.py tests/result_v2.json tests/expected_v2.json
+```
+
+For the standard variant, use `onchain/falcon_wallet_shake256.uplc` (v2: `falcon_wallet_v2_shake256.uplc`) and `tests/shake256/`. The cases pass the wallet's key first, then the ScriptContext. Making new vectors makes new keys, so the judge's figures move slightly from run to run.
 
 ## Layout
 
 - `onchain/gen_wallet.py`: generates the validator around a plutus-falcon verifier.
 - `onchain/falcon512.uplc`, `onchain/falcon512_shake256.uplc`: the verifiers, copied from plutus-falcon.
 - `onchain/falcon_wallet*.uplc`, `*.flat.hex`: the generated validators, unapplied.
+- `onchain/gen_wallet_v2.py`, `onchain/falcon_wallet_v2*.uplc`: v2, for spending, stake and DRep.
 - `offchain/pdata.py`, `offchain/context.py`: Plutus Data codec, the signed message, and ScriptContext building.
-- `tests/`: vector generation, the Falcon model, the builder check, cases, expected results and judge output (`tests/shake256/` for the standard variant).
+- `tests/`: vector generation, the Falcon model, the builder check, cases, expected results and judge output (`tests/shake256/` for the standard variant; `*_v2` for v2).
 
 ## Credits and sources
 
@@ -155,7 +236,8 @@ For the standard variant, use `onchain/falcon_wallet_shake256.uplc` and `tests/s
 - **HarmonicLabs/winternitz-vault:** the first Winternitz vault on Cardano. It signs the serialised inputs and outputs instead of the transaction id, the approach this repository also takes: https://github.com/HarmonicLabs/winternitz-vault
 - **Signed intents and domain separation:** the Cardano Developer Portal's guidance on signature domain separation.
 - **Ryun1 / improve.blue:** the `uplc-judge` and its pinned cost model.
-- **IntersectMBO** cardano-node and cardano-cli, **IOG**'s Mithril (which bootstrapped the preprod node) and **Koios** (an independent check that the preprod transactions landed with valid scripts).
+- **IntersectMBO** `plutus-ledger-api`: the Plutus V3 ScriptContext, certificate and voter encodings v2 reads.
+- **IntersectMBO** cardano-node and cardano-cli, **IOG**'s Mithril (which bootstrapped the preprod node) and **Koios** (an independent check that the preprod transactions landed with valid scripts, and the record of v2's vote).
 - **This repository:** cardanochest (BIKES stake pool), author. Research, code and measurements were done with Claude (Anthropic) as an AI assistant.
 
 ## License
