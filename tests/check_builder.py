@@ -1,4 +1,4 @@
-"""Rebuilds the pay context of cardanochest/cardano-passkey-wallet (traced from Aiken) with
+"""Rebuilds the pay context of cardanobikes/cardano-passkey-wallet (traced from Aiken) with
 offchain/context.py and checks every byte, plus the intent it signs."""
 import json, os, sys
 HERE = os.path.dirname(__file__)

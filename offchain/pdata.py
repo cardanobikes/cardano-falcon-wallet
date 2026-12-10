@@ -1,5 +1,5 @@
 """Plutus Data with the exact CBOR encoding of the serialiseData builtin, a decoder, and the
-transaction intent that cardanochest's wallets sign:
+transaction intent that cardanobikes's wallets sign:
     blake2b_256(domain || serialiseData(input references) || serialiseData(outputs))."""
 import hashlib
 
