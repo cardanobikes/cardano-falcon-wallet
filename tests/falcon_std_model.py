@@ -2,8 +2,9 @@
 plutus-falcon-512 record cardanobikes-greedy-20261215), which v5 wraps. It takes Falcon's standard
 encodings: the 897-byte public key (0x09, then 512 values of 14 bits, big-endian) and the 666-byte
 padded signature (0x39, the 40-byte nonce, compressed s2 zero-padded to 625 bytes), and applies the
-round-3 reference verifier's decoding checks. The verification is plutus-falcon's standard/uplc/fref.py;
-hash_to_point can also be ETHFALCON's Keccak-PRNG (h2p_keccak) for a variant on the same encodings."""
+round-3 reference verifier's decoding checks. The verification is plutus-falcon's standard/uplc/fref.py.
+With h2p=h2p_keccak and header=0x29 it models plutus-falcon's ethfalcon-v4 verifier instead: ETHFALCON's
+Keccak-PRNG hash-to-point on the same encodings, with the header byte 0x29 that ZKNox's reference writes."""
 import hashlib
 from Crypto.Hash import keccak
 Q, N, BOUND = 12289, 512, 34034726
@@ -64,8 +65,8 @@ def h2p_keccak(nonce, msg):
     seed = k256(nonce + msg)
     return _sample(lambda n: k256(seed + n.to_bytes(8, "big")))
 
-def verify(pk, msg, sig, h2p=h2p_shake):
-    if len(pk) != 897 or len(sig) != 666 or sig[0] != 0x39: return False
+def verify(pk, msg, sig, h2p=h2p_shake, header=0x39):
+    if len(pk) != 897 or len(sig) != 666 or sig[0] != header: return False
     h = decode_pk(pk)
     s2 = decode_s2(sig[41:]) if h is not None else None
     if s2 is None: return False

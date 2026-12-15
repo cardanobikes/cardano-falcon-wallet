@@ -6,10 +6,12 @@ model of the validator (tests/falcon_std_model.py for the signature check).
 
     ETHFALCON_PYTHONREF=/path/to/ETHFALCON/pythonref python3 tests/make_vectors_v5.py [shake256|keccak]
 
-shake256 (default) writes tests/shake256/cases_v5.json and expected_v5.json. keccak writes
-tests/cases_v5.json and expected_v5.json, for a Keccak-PRNG verifier on the same encodings (there is
-none in this repository yet). ZKNox's reference writes the signature's header byte as 0x29 (the NIST
-API's); the standard padded form that the verifier takes has 0x39, so the signer rewrites that byte.
+shake256 (default) writes tests/shake256/cases_v5.json and expected_v5.json, for falcon_wallet_v5_shake256
+(plutus-falcon's standard verifier). keccak writes tests/cases_v5.json and expected_v5.json, for
+falcon_wallet_v5 (plutus-falcon's ethfalcon-v4 verifier: ETHFALCON's Keccak-PRNG hash-to-point on the same
+encodings). ZKNox's reference writes the signature's header byte as 0x29 (the NIST API's). The standard
+padded form that the standard verifier takes has 0x39, so for shake256 the signer rewrites that byte;
+ethfalcon-v4 takes 0x29 as it is.
 """
 import hashlib, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,8 +25,9 @@ from context import *
 from falcon_std_model import enc_pk, verify, h2p_keccak, h2p_shake
 
 VARIANT = sys.argv[1] if len(sys.argv) > 1 else "shake256"
-XOF, H2P, OUT = {"keccak": (KeccakPRNG, h2p_keccak, HERE),
-                 "shake256": (SHAKE, h2p_shake, os.path.join(HERE, "shake256"))}[VARIANT]
+XOF, H2P, HEADER, OUT = {"keccak": (KeccakPRNG, h2p_keccak, 0x29, HERE),
+                         "shake256": (SHAKE, h2p_shake, 0x39, os.path.join(HERE, "shake256"))}[VARIANT]
+OTHER_HEADER = 0x29 + 0x39 - HEADER
 DOMAIN = b"BIKES/falcon-wallet/v5"
 TRUE, FALSE = Constr(1, []), Constr(0, [])
 
@@ -33,14 +36,14 @@ def keypair():
     return sk, pk, enc_pk(list(pk.pk))
 
 def falcon_sign(key, msg):
-    """A standard padded signature: ZKNox's 666 bytes with the header byte 0x29 rewritten to 0x39."""
+    """ZKNox's 666-byte padded signature, with the header byte the variant's verifier takes."""
     sk, pk, _ = key
     sig = sk.sign(msg, xof=XOF)
     assert pk.verify(msg, sig, xof=XOF) and len(sig) == 666 and sig[0] == 0x29
-    return b"\x39" + sig[1:]
+    return bytes([HEADER]) + sig[1:]
 
 def verify_all(triples):
-    return [verify(pk, msg, sig, H2P) for pk, msg, sig in triples]
+    return [verify(pk, msg, sig, H2P, HEADER) for pk, msg, sig in triples]
 
 # ---- the intent (v2's fields, the v5 tag) and a model of the validator ----
 SIGNED = [2, 3, 4, 5, 6, 7, 12, 13, 15]
@@ -213,7 +216,7 @@ if __name__ == "__main__":
         ("pay-v4-signature", pk_a, run_as(signed("pay", sig_v4), sp("pay", 0))),
         ("pay-nonce-flipped", pk_a, run_as(signed("pay", nonce_flipped(sigs[0])), sp("pay", 0))),
         ("pay-signature-665-bytes", pk_a, run_as(signed("pay", sigs[0][:665]), sp("pay", 0))),
-        ("pay-header-0x29", pk_a, run_as(signed("pay", b"\x29" + sigs[0][1:]), sp("pay", 0))),
+        (f"pay-header-0x{OTHER_HEADER:02x}", pk_a, run_as(signed("pay", bytes([OTHER_HEADER]) + sigs[0][1:]), sp("pay", 0))),
         ("pay-fee-changed", pk_a, run_as(changed("pay", 3, 1_000_000), sp("pay", 0))),
         ("pay-validity-changed", pk_a, run_as(changed("pay", 7, interval(1_700_000_000_000, None)), sp("pay", 0))),
         ("pay-validity-dropped", pk_a, run_as(changed("pay", 7, EVERYTHING), sp("pay", 0))),

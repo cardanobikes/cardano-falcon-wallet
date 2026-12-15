@@ -1,6 +1,6 @@
 # cardano-falcon-wallet
 
-**Newest: [v5, the standard verifier](#v5-the-standard-verifier)** (domain tag `BIKES/falcon-wallet/v5`, 15 December 2026): v3's wallet around plutus-falcon's new standard Falcon-512 verifier, with the standard 897-byte key and 666-byte signature. A spend's signature check costs 0.59-0.66 ADA with standard SHAKE256 Falcon, against 1.33 ADA in v3. Measured with the judge; not yet run on preprod.
+**Newest: [v5, standard encodings](#v5-standard-encodings)** (domain tag `BIKES/falcon-wallet/v5`, 15 December 2026): v3's wallet around plutus-falcon's new verifiers, with the standard 897-byte key and 666-byte signature. A spend's signature check costs 0.59-0.66 ADA with standard SHAKE256 Falcon (1.33 ADA in v3) and 0.17-0.18 ADA with ETHFALCON's hash (0.57 ADA in v3). Measured with the judge; not yet run on preprod.
 
 **Current version on preprod: [v3, the BIKES wallet](#v3-the-bikes-wallet)** (domain tag `BIKES/falcon-wallet/v3`), run on preprod on 10 December 2026. **[v4](#v4-gated-on-the-quantum-canary)** (`BIKES/falcon-wallet/v4`, preprod 11 December 2026) adds an Ed25519 path that works only while the BIKES quantum canary is unclaimed: a spend on it cost 0.268 tADA against 1.019 on the Falcon path. Use v3 for a wallet that should never have a classical path. v1 and v2 below are unchanged.
 
@@ -11,8 +11,9 @@ A post-quantum wallet for Cardano with a reusable address, working today with no
 | **ETHFALCON hash-to-point (Keccak-PRNG)** | **0.566 ADA** | 3.70B (37%) | 5.18M (**31%**) | 4,370 bytes |
 | Standard Falcon-512 (SHAKE256) | 1.327 ADA | 7.06B (71%) | 14.17M (**86%**) | 5,221 bytes |
 | **Standard Falcon-512 (SHAKE256), v5, standard encodings** | **0.590-0.656 ADA** | 2.94-3.22B (29-32%) | 6.56-7.34M (**40-45%**) | 5,679 bytes |
+| **ETHFALCON hash-to-point, v5, standard encodings** | **0.172-0.185 ADA** | 1.13-1.19B (11-12%) | 1.56-1.72M (**9-10%**) | 4,475 bytes |
 
-The first two rows are v1 (the v2 to v4 checks cost the same); the v5 row is a run that checks the signature, over the 7 such runs in its tests. All were measured with full ScriptContexts on improve.blue's `uplc-judge` and its pinned PV11 cost model; percentages are of one transaction's limits. On Cardano's preprod testnet, a whole spend cost 0.94 ADA in fees with the ETHFALCON variant and 1.73 ADA with the standard one (below). In v1 to v4 the standard variant works, but leaves too little memory for any other script in the same transaction; v5's check leaves more than half of it.
+The first two rows are v1 (the v2 to v4 checks cost the same); the v5 rows are runs that check the signature, over the 7 such runs in each variant's tests. All were measured with full ScriptContexts on improve.blue's `uplc-judge` and its pinned PV11 cost model; percentages are of one transaction's limits. On Cardano's preprod testnet, a whole spend cost 0.94 ADA in fees with the ETHFALCON variant and 1.73 ADA with the standard one (below). In v1 to v4 the standard variant works, but leaves too little memory for any other script in the same transaction; v5's check leaves more than half of it.
 
 **v2** makes the same Falcon key the wallet's stake credential and DRep credential too, and also signs the fee and the validity range. On preprod it registered, delegated, withdrew, voted and deregistered, in three transactions of about 0.95 ADA each ([below](#v2-one-key-for-spending-stake-and-drep)).
 
@@ -250,24 +251,33 @@ Amounts in lovelace. The Falcon spend's fee is set from the execution budget dec
 
 The node's evaluator refused two `Classic` spends of the remaining UTxO and nothing was submitted: one without the canary reference input, one without the owner as a required signer. The same transaction with both built, as a control. The harness is `fal4run.py` in [post-quantum-cardano/preprod](https://github.com/cardanobikes/post-quantum-cardano/tree/main/preprod), signing with ZKNox's ETHFALCON Python reference and checking each signature with `tests/falcon_model.py` first. The record is `2026-12-11-fal4.json` there.
 
-## v5: the standard verifier
+## v5: standard encodings
 
-v5 is v3's wallet around [plutus-falcon's standard verifier](https://github.com/cardanobikes/plutus-falcon/tree/main/standard) (`standard/`, the improve.blue plutus-falcon-512 record cardanobikes-greedy-20261215), with the domain tag `BIKES/falcon-wallet/v5`. It checks standard Falcon-512 (round 3, SHAKE256 hash-to-point). v3's logic is unchanged: one script for payment, stake and DRep, one signature check per transaction, the same signed fields. v1 to v4 stay as they are, so their preprod wallets and test vectors still check.
+v5 is v3's wallet around plutus-falcon's new verifiers, with the domain tag `BIKES/falcon-wallet/v5`. Both take Falcon's standard encodings:
 
-- **Standard encodings.** The script parameter is the standard 897-byte public key (`0x09`, then 512 values of 14 bits, big-endian, as Data bytes), and the checking run's redeemer is the standard 666-byte padded signature (`0x39`, the 40-byte nonce, compressed s2 zero-padded to 625 bytes). Nothing is packed off-chain, and the verifier applies the round-3 reference verifier's decoding checks. ZKNox's Python reference writes the signature's header byte as `0x29` (the NIST API's form); the signer rewrites it to `0x39` (test case `pay-header-0x29` shows `0x29` is refused).
-- **Signed message:** `blake2b_256("BIKES/falcon-wallet/v5" || serialiseData([input refs, outputs, fee, mint, certificates, withdrawals, validity range, votes, proposals, treasury donation]))`. It is always 32 bytes, the verifier's cheapest case (one SHAKE256 block absorbed).
-- **Cost.** A checking run costs 2.94-3.22B CPU and 6.56-7.34M memory (40-45% of a transaction), 0.590-0.656 ADA: less than half of v3's 1.325 ADA with SHAKE256, and within about 15% of v3's ETHFALCON variant (0.569 ADA). The signature is 666 bytes instead of 2,600, which saves about 0.085 ADA in transaction-size fees.
-- **Whole spend, estimated:** about 0.95-1.0 ADA for a payment (execution at a declared budget 3% over use, about 1,150 bytes of transaction, and the reference-script fee for 5,679 bytes). That is an estimate from the judge's figures, not a preprod run; v1's SHAKE256 payment cost 1.73 ADA on preprod.
-- **Script:** `onchain/falcon_wallet_v5_shake256.uplc`, generated by `onchain/gen_wallet_v5.py` from `onchain/falcon512_standard.uplc` (plutus-falcon's `standard/falcon512_standard.uplc`, copied): 4,742 bytes before the key, 5,679 with it. With test key A of the vectors the script hash is `6248e767726f2a4b9ff8a62c935113014e5c7dca6a74433b1efd4e7c`; each wallet's hash depends on its key.
-- **Tests:** `tests/make_vectors_v5.py` builds 34 cases with two fresh keys: v3's 29 re-signed under the v5 tag, plus `pay-v3-signature` and `pay-v4-signature` (signatures over the same payment under the v3 and v4 tags, refused), `pay-nonce-flipped`, `pay-signature-665-bytes` and `pay-header-0x29`. The judge agrees with the model on all 34. The model is `tests/falcon_std_model.py`: plutus-falcon's `standard/uplc/fref.py`, with ETHFALCON's Keccak-PRNG hash-to-point as an option.
+- `falcon_wallet_v5_shake256`: standard Falcon-512 (round 3, SHAKE256 hash-to-point) with [plutus-falcon's standard verifier](https://github.com/cardanobikes/plutus-falcon/tree/main/standard) (`standard/`, the improve.blue plutus-falcon-512 record cardanobikes-greedy-20261215);
+- `falcon_wallet_v5`: ETHFALCON's Keccak-PRNG hash-to-point with [plutus-falcon's ethfalcon-v4](https://github.com/cardanobikes/plutus-falcon/tree/main/ethfalcon-v4) (the same code with that hash on the `keccak_256` builtin).
 
-| Check (judge) | CPU | Memory | Execution (lovelace) |
-|---|---|---|---|
-| Payment, checking run | 3.21B | 7.26M (44%) | 650,140 |
-| Register and delegate, certificate 0 checks | 2.95B | 6.61M (40%) | 594,078 |
-| Withdrawal checks | 2.95B | 6.65M (40%) | 596,412 |
-| Vote checks | 3.22B | 7.34M (45%) | 656,036 |
-| A run that defers | 6.8-13.2M | 19-32K | 1,557-2,778 |
+v3's logic is unchanged: one script for payment, stake and DRep, one signature check per transaction, the same signed fields. v1 to v4 stay as they are, so their preprod wallets and test vectors still check.
+
+- **Standard encodings.** The script parameter is the standard 897-byte public key (`0x09`, then 512 values of 14 bits, big-endian, as Data bytes), and the checking run's redeemer is the standard 666-byte padded signature (`0x39`, the 40-byte nonce, compressed s2 zero-padded to 625 bytes). Nothing is packed off-chain, and the verifiers apply the round-3 reference verifier's decoding checks. ZKNox's Python reference writes the signature's header byte as `0x29` (the NIST API's form). The standard variant takes `0x39`, so its signer rewrites that byte (test case `pay-header-0x29` shows `0x29` is refused there); the ETHFALCON variant takes `0x29` as it is and refuses `0x39` (`pay-header-0x39`).
+- **Signed message:** `blake2b_256("BIKES/falcon-wallet/v5" || serialiseData([input refs, outputs, fee, mint, certificates, withdrawals, validity range, votes, proposals, treasury donation]))`. It is always 32 bytes, the standard verifier's cheapest case (one SHAKE256 block absorbed).
+- **Cost, standard variant.** A checking run costs 2.94-3.22B CPU and 6.56-7.34M memory (40-45% of a transaction), 0.590-0.656 ADA: less than half of v3's 1.325 ADA with SHAKE256, and within about 15% of v3's ETHFALCON variant (0.569 ADA).
+- **Cost, ETHFALCON variant.** A checking run costs 1.13-1.19B CPU and 1.56-1.72M memory (9-10%), 0.172-0.185 ADA: about a third of v3's 0.569 ADA.
+- **Smaller transactions.** The signature is 666 bytes instead of 2,600, which saves about 0.085 ADA in transaction-size fees.
+- **Whole spend, estimated:** about 0.95-1.0 ADA for a payment with the standard variant and about 0.45-0.5 ADA with the ETHFALCON one (execution at a declared budget 3% over use, about 1,150 bytes of transaction, and the reference-script fee for the script with its key). These are estimates from the judge's figures, not preprod runs; on preprod, v1's payments cost 1.73 ADA (SHAKE256) and 0.94 ADA (ETHFALCON).
+- **Scripts:** generated by `onchain/gen_wallet_v5.py` from the verifiers copied from plutus-falcon. Each wallet's script hash depends on its key; the hashes below are for test key A of each variant's vectors.
+  - `onchain/falcon_wallet_v5_shake256.uplc`, from `onchain/falcon512_standard.uplc` (`standard/falcon512_standard.uplc`): 4,742 bytes before the key, 5,679 with it; `6248e767726f2a4b9ff8a62c935113014e5c7dca6a74433b1efd4e7c`.
+  - `onchain/falcon_wallet_v5.uplc`, from `onchain/falcon512_ethfalcon_v4.uplc` (`ethfalcon-v4/program.uplc`): 3,538 bytes before the key, 4,475 with it; `02e726592c38b467de923e9dc842b1e5d9a6b08f85d216b84b9045fb`.
+- **Tests:** `tests/make_vectors_v5.py` builds 34 cases for each variant with two fresh keys: v3's 29 re-signed under the v5 tag, plus `pay-v3-signature` and `pay-v4-signature` (signatures over the same payment under the v3 and v4 tags, refused), `pay-nonce-flipped`, `pay-signature-665-bytes` and the other header byte. The judge agrees with the model on all 34, in both variants. The model is `tests/falcon_std_model.py`: plutus-falcon's `standard/uplc/fref.py`, with ETHFALCON's Keccak-PRNG hash-to-point and the `0x29` header for the ETHFALCON variant.
+
+| Check (judge) | Standard: CPU, memory | Standard: execution (lovelace) | ETHFALCON: CPU, memory | ETHFALCON: execution (lovelace) |
+|---|---|---|---|---|
+| Payment, checking run | 3.21B, 7.26M (44%) | 650,140 | 1.16B, 1.62M (10%) | 177,663 |
+| Register and delegate, certificate 0 checks | 2.95B, 6.61M (40%) | 594,078 | 1.15B, 1.60M (10%) | 175,181 |
+| Withdrawal checks | 2.95B, 6.65M (40%) | 596,412 | 1.13B, 1.56M (9%) | 172,074 |
+| Vote checks | 3.22B, 7.34M (45%) | 656,036 | 1.15B, 1.62M (10%) | 176,605 |
+| A run that defers | 6.8-13.2M, 19-32K | 1,557-2,778 | the same | the same |
 
 ```
 python3 onchain/gen_wallet_v5.py
@@ -285,7 +295,25 @@ uplc-judge eval --program falcon_wallet_v5_shake256.flat.hex --cases tests/shake
 python3 tests/score.py tests/shake256/result_v5.json tests/shake256/expected_v5.json
 ```
 
-`make_vectors_v5.py` needs `polyntt` on `PYTHONPATH` (ZKNox's NTT repository), like the earlier vector scripts. It makes new keys on every run, so the judge's figures move slightly; `tests/shake256/result_v5.json` is this run's.
+The ETHFALCON variant:
+
+```
+python3 onchain/gen_wallet_v5.py onchain/falcon512_ethfalcon_v4.uplc onchain/falcon_wallet_v5.uplc
+```
+```
+ETHFALCON_PYTHONREF=ETHFALCON/pythonref python3 tests/make_vectors_v5.py keccak
+```
+```
+uplc-judge import onchain/falcon_wallet_v5.uplc --out falcon_wallet_v5.flat.hex
+```
+```
+uplc-judge eval --program falcon_wallet_v5.flat.hex --cases tests/cases_v5.json > tests/result_v5.json
+```
+```
+python3 tests/score.py tests/result_v5.json tests/expected_v5.json
+```
+
+`make_vectors_v5.py` needs `polyntt` on `PYTHONPATH` (ZKNox's NTT repository), like the earlier vector scripts. It makes new keys on every run, so the judge's figures move slightly; `tests/result_v5.json` and `tests/shake256/result_v5.json` are this run's.
 
 ## Choosing between the post-quantum wallets
 
@@ -374,7 +402,7 @@ For the standard variant, use `onchain/falcon_wallet_shake256.uplc` (v2: `falcon
 
 - `onchain/gen_wallet_v3.py`, `onchain/falcon_wallet_v3*.uplc`, `tests/make_vectors_v3.py`, `tests/*_v3.json`, `tests/shake256/*_v3.json`: v3, the BIKES wallet.
 - `onchain/gen_wallet_v4.py`, `onchain/falcon_wallet_v4*.uplc`, `*.flat.hex`, `tests/make_vectors_v4.py`, `tests/*_v4.json`, `tests/shake256/*_v4.json`: v4, gated on the quantum canary.
-- `onchain/gen_wallet_v5.py`, `onchain/falcon512_standard.uplc`, `onchain/falcon_wallet_v5_shake256.uplc`, `.flat.hex`, `tests/make_vectors_v5.py`, `tests/falcon_std_model.py`, `tests/shake256/*_v5.json`: v5, the standard verifier.
+- `onchain/gen_wallet_v5.py`, `onchain/falcon512_standard.uplc`, `onchain/falcon512_ethfalcon_v4.uplc`, `onchain/falcon_wallet_v5*.uplc`, `*.flat.hex`, `tests/make_vectors_v5.py`, `tests/falcon_std_model.py`, `tests/*_v5.json`, `tests/shake256/*_v5.json`: v5, standard encodings.
 - `onchain/gen_wallet.py`: generates the validator around a plutus-falcon verifier.
 - `onchain/falcon512.uplc`, `onchain/falcon512_shake256.uplc`: the verifiers, copied from plutus-falcon.
 - `onchain/falcon_wallet*.uplc`, `*.flat.hex`: the generated validators, unapplied.
@@ -384,7 +412,7 @@ For the standard variant, use `onchain/falcon_wallet_shake256.uplc` (v2: `falcon
 
 ## Credits and sources
 
-- **plutus-falcon** (cardanobikes): the Falcon-512 verifiers wrapped here. v5's, in `standard/`, is the improve.blue plutus-falcon-512 record cardanobikes-greedy-20261215, which builds on **ramosn**'s entries (ramosn-falcon-compact and earlier) and uses **maxalexweber1**'s Keccak-f[1600] engine (maxalexweber1-try14-20261214, plutus-ml-dsa-44). improve.blue submissions are contributed under Apache-2.0; that code is used under the same licence, with this attribution.
+- **plutus-falcon** (cardanobikes): the Falcon-512 verifiers wrapped here. v5's are in `standard/` and `ethfalcon-v4/`: the improve.blue plutus-falcon-512 record cardanobikes-greedy-20261215 and the same code with ETHFALCON's hash. The record builds on **ramosn**'s entries (ramosn-falcon-compact and earlier) and uses **maxalexweber1**'s Keccak-f[1600] engine (maxalexweber1-try14-20261214, plutus-ml-dsa-44); ethfalcon-v4 shares that code apart from the hash. improve.blue submissions are contributed under Apache-2.0; that code is used under the same licence, with this attribution.
 - **ZKNox (Renaud Dubois, Simon Masson and team):** ETHFALCON, the Keccak-PRNG hash-to-point, and the Python reference used to sign the test vectors: https://github.com/ZKNoxHQ/ETHFALCON
 - **Thomas Prest:** the original falcon.py that ZKNox's Python reference is built on (MIT).
 - **EIP-8052 authors** (Renaud Dubois, Simon Masson, Antonio Sanso, Marius van der Wijden, Kevaundray Wedderburn, Zhenfei Zhang, Nicolas Consigny): the Falcon precompile, which defines the Keccak-PRNG variant: https://eips.ethereum.org/EIPS/eip-8052
